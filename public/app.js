@@ -22,8 +22,9 @@ function cmp(a, b) {
   return byName;
 }
 const sizeCls = n => n.length > 26 ? 'xs' : n.length > 14 ? 'sm' : '';
-const tile = d => `<div class="tile ${d.on ? 'on' : ''} ${d.online ? '' : 'off-line'} ${sizeCls(d.name)}" data-id="${d.id}" title="${d.name}">
-  <svg viewBox="0 0 24 24">${ICONS[d.type] || ICONS.other}</svg><span>${d.name.replace(/</g, '&lt;')}</span></div>`;
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tile = d => `<div class="tile ${d.on ? 'on' : ''} ${d.online ? '' : 'off-line'} ${sizeCls(d.name)}" data-id="${esc(d.id)}" title="${esc(d.name)}">
+  <svg viewBox="0 0 24 24">${ICONS[d.type] || ICONS.other}</svg><span>${esc(d.name)}</span></div>`;
 
 function render() {
   document.querySelectorAll('#filter button').forEach(b => b.classList.toggle('act', b.dataset.v === state.filter));
@@ -67,3 +68,42 @@ load();
 const es = new EventSource('/api/events');
 es.onmessage = e => merge(JSON.parse(e.data));
 es.onopen = load; // resync after reconnect
+
+// ---------- activity log view ----------
+let logs = [];          // newest first
+let view = 'devices';
+const SOURCES = { app: 'from this app', external: 'changed outside this app', push: 'hub event' };
+function renderLog() {
+  if (!logs.length) { $('#log').innerHTML = '<div class="empty">No activity yet.</div>'; return; }
+  let html = '', day = '';
+  for (const e of logs) {
+    const dt = new Date(e.ts), d = dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    if (d !== day) { day = d; html += `<div class="day">${esc(d)}</div>`; }
+    const time = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    let cls = '', dot = '', msg = '', sub = '';
+    if (e.type === 'state') {
+      dot = e.on ? 'on' : ''; msg = `<b>${esc(e.name)}</b> turned ${e.on ? 'on' : 'off'}`;
+      sub = [e.room, SOURCES[e.source] + (e.who ? ` (${e.who})` : '')].filter(Boolean).join(' · ');
+    } else if (e.type === 'online') {
+      msg = `<b>${esc(e.name)}</b> went ${e.online ? 'online' : 'offline'}`; sub = e.room || '';
+    } else if (e.type === 'error') {
+      cls = 'err'; dot = 'err'; msg = e.name ? `<b>${esc(e.name)}</b>: ${esc(e.text)}` : esc(e.text); sub = e.who || '';
+    } else msg = esc(e.text);
+    html += `<div class="row ${cls}"><time>${esc(time)}</time><span class="dot ${dot}"></span><div class="msg">${msg}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div></div>`;
+  }
+  $('#log').innerHTML = html;
+}
+async function loadLog() { try { logs = await (await fetch('/api/log?limit=300')).json(); if (view === 'log') renderLog(); } catch { } }
+function showView(v) {
+  view = v;
+  $('#main').hidden = $('#controls').hidden = v !== 'devices';
+  $('#log').hidden = v !== 'log';
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.view === v));
+  history.replaceState(null, '', v === 'log' ? '#log' : location.pathname);
+  if (v === 'log') { renderLog(); loadLog(); }
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
+es.addEventListener('log', e => { logs.unshift(JSON.parse(e.data)); if (logs.length > 500) logs.pop(); if (view === 'log') renderLog(); });
+es.addEventListener('open', loadLog);
+loadLog();
+if (location.hash === '#log') showView('log');

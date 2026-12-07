@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="style.css">
 </head><body>
 <header>
+  <div class="seg" id="tabs"><button data-view="devices" class="act">Devices</button><button data-view="log">Log</button></div>
+  <div id="controls">
   <div class="seg" id="filter">
     <button data-v="all" class="act">All</button><button data-v="on">On</button><button data-v="off">Off</button>
   </div>
@@ -18,8 +20,10 @@
   </select>
   <input id="q" type="search" placeholder="Search" aria-label="Search">
   <span id="count"></span>
+  </div>
 </header>
 <main id="main"></main>
+<section id="log" hidden></section>
 <div id="toast" hidden></div>
 <script src="app.js"></script>
 </body></html>

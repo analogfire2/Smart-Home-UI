@@ -22,7 +22,7 @@ test('hubitat builds base url from url or host', () => {
 
 test('server serves and toggles mock devices', async () => {
   const cfg = path.join(os.tmpdir(), `shui-${process.pid}.json`);
-  fs.writeFileSync(cfg, JSON.stringify({ port: 18080, providers: [{ type: 'mock' }] }));
+  fs.writeFileSync(cfg, JSON.stringify({ port: 18080, logFile: path.join(os.tmpdir(), `shui-log-${process.pid}.jsonl`), providers: [{ type: 'mock' }] }));
   const srv = spawn('node', ['src/server.js'], { env: { ...process.env, CONFIG: cfg }, stdio: 'ignore' });
   try {
     await new Promise(r => setTimeout(r, 800));
@@ -32,5 +32,10 @@ test('server serves and toggles mock devices', async () => {
     const r = await (await fetch(`http://localhost:18080/api/devices/${encodeURIComponent(d.id)}/power`, { method: 'POST', body: JSON.stringify({ on: !d.on }) })).json();
     assert.equal(r.on, !d.on);
     assert.equal((await fetch('http://localhost:18080/')).status, 200);
+    const log = await (await fetch('http://localhost:18080/api/log')).json();
+    assert.equal(log[0].type, 'state');           // newest first
+    assert.equal(log[0].source, 'app');
+    assert.equal(log[0].on, !d.on);
+    assert.ok(log.some(e => e.type === 'info'));  // startup entry
   } finally { srv.kill(); fs.unlinkSync(cfg); }
 });

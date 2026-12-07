@@ -21,3 +21,17 @@ h2 button{background:none;border:0;color:var(--dim);font:inherit;text-transform:
 .tile.off-line{opacity:.4;border-style:dashed}
 .tile:active{transform:scale(.94)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--err);color:#fff;padding:8px 14px;border-radius:8px}
+[hidden]{display:none!important}
+#controls{display:contents}
+#tabs{margin-right:2px}
+#log{padding:4px 8px 16px}
+.day{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:14px 2px 4px}
+.row{display:flex;gap:8px;align-items:baseline;padding:7px 2px;border-bottom:1px solid #20262d}
+.row time{flex:none;width:76px;white-space:nowrap;color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums}
+.row .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#444;align-self:center}
+.row .dot.on{background:var(--on);box-shadow:0 0 5px var(--on)}
+.row .dot.err{background:var(--err)}
+.row .msg{flex:1;min-width:0;overflow-wrap:anywhere}
+.row .sub{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+.row.err .msg{color:var(--err)}
+.empty{color:var(--dim);padding:24px 2px}

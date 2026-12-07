@@ -12,22 +12,62 @@ for (const pc of config.providers) { const p = create(pc); providers.set(p.id, p
 let devices = new Map();      // id -> device
 const sseClients = new Set();
 
+// ---- activity log: in-memory ring buffer, mirrored to a JSONL file so it survives restarts/reboots
+const LOG_MAX = 500;
+const logFile = path.resolve(__dirname, '..', config.logFile || 'data/activity.jsonl');
+let logEntries = [];
+try {
+  for (const l of fs.readFileSync(logFile, 'utf8').split('\n')) { try { if (l) logEntries.push(JSON.parse(l)); } catch { } }
+  logEntries = logEntries.slice(-LOG_MAX);
+} catch { }
+try {
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(logFile, logEntries.map(e => JSON.stringify(e) + '\n').join('')); // compacts the file on start
+} catch (e) { console.error('log file unavailable:', e.message); }
+
+function logEvent(e) {
+  e = { ts: Date.now(), ...e };
+  logEntries.push(e); if (logEntries.length > LOG_MAX) logEntries.shift();
+  fs.appendFile(logFile, JSON.stringify(e) + '\n', () => { });
+  const msg = `event: log\ndata: ${JSON.stringify(e)}\n\n`;
+  for (const c of sseClients) c.write(msg);
+}
+// A command we just sent echoes back via webhook/poll; don't log that echo as a second event.
+const recentlyLogged = (device, on, ms = 15000) =>
+  logEntries.some(e => e.type === 'state' && e.device === device && e.on === on && Date.now() - e.ts < ms);
+const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].replace('::ffff:', '');
+
 function broadcast(list) {
   const msg = `data: ${JSON.stringify(list)}\n\n`;
   for (const c of sseClients) c.write(msg);
 }
 
+const health = new Map(); // provider id -> last poll succeeded?
 async function refresh() {
   const next = new Map();
   await Promise.all([...providers.values()].map(async p => {
-    try { for (const d of await p.list()) next.set(d.id, d); }
-    catch (e) {
+    try {
+      for (const d of await p.list()) next.set(d.id, d);
+      if (health.get(p.id) === false) logEvent({ type: 'info', text: `${p.id} reconnected` });
+      health.set(p.id, true);
+    } catch (e) {
       console.error(`[${p.id}] ${e.message}`);
+      if (health.get(p.id) !== false) logEvent({ type: 'error', text: `${p.id} unreachable: ${e.message}` });
+      health.set(p.id, false);
       for (const d of devices.values()) if (d.provider === p.id) next.set(d.id, { ...d, online: false });
     }
   }));
   const changed = [];
-  for (const [id, d] of next) if (JSON.stringify(devices.get(id)) !== JSON.stringify(d)) changed.push(d);
+  const first = devices.size === 0;
+  for (const [id, d] of next) {
+    const old = devices.get(id);
+    if (JSON.stringify(old) === JSON.stringify(d)) continue;
+    changed.push(d);
+    if (!old || first) continue;
+    const base = { device: id, name: d.name, room: d.room };
+    if (old.on !== d.on && !recentlyLogged(id, d.on)) logEvent({ type: 'state', ...base, on: d.on, source: 'external' });
+    if (old.online !== d.online && health.get(d.provider) !== false) logEvent({ type: 'online', ...base, online: d.online });
+  }
   devices = next;
   if (changed.length) broadcast(changed);
 }
@@ -41,6 +81,10 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'GET' && url.pathname === '/api/devices') return json(res, 200, [...devices.values()]);
+    if (req.method === 'GET' && url.pathname === '/api/log') {
+      const n = Math.min(Number(url.searchParams.get('limit')) || 200, LOG_MAX);
+      return json(res, 200, logEntries.slice(-n).reverse()); // newest first
+    }
     if (req.method === 'GET' && url.pathname === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': hi\n\n'); sseClients.add(res);
@@ -51,12 +95,24 @@ http.createServer(async (req, res) => {
       const id = decodeURIComponent(m[1]); const dev = devices.get(id);
       if (!dev) return json(res, 404, { error: 'unknown device' });
       const { on } = await readBody(req);
-      await providers.get(dev.provider).setPower(id.slice(dev.provider.length + 1), !!on);
-      dev.on = !!on; broadcast([dev]); return json(res, 200, dev);
+      try { await providers.get(dev.provider).setPower(id.slice(dev.provider.length + 1), !!on); }
+      catch (e) {
+        logEvent({ type: 'error', device: id, name: dev.name, room: dev.room, text: `Failed to turn ${on ? 'on' : 'off'}: ${e.message}`, who: clientIp(req) });
+        throw e;
+      }
+      dev.on = !!on; broadcast([dev]);
+      logEvent({ type: 'state', device: id, name: dev.name, room: dev.room, on: !!on, source: 'app', who: clientIp(req) });
+      return json(res, 200, dev);
     }
     if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/webhook\/([^/]+)$/))) {
       const p = providers.get(m[1]); const upd = p?.handleWebhook?.(await readBody(req));
-      if (upd) { for (const d of upd) devices.set(d.id, d); broadcast(upd); }
+      if (upd) {
+        for (const d of upd) {
+          devices.set(d.id, d);
+          if (!recentlyLogged(d.id, d.on)) logEvent({ type: 'state', device: d.id, name: d.name, room: d.room, on: d.on, source: 'push' });
+        }
+        broadcast(upd);
+      }
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET') {
@@ -70,6 +126,7 @@ http.createServer(async (req, res) => {
   } catch (e) { console.error(e); json(res, 502, { error: e.message }); }
 }).listen(config.port || 8080, '0.0.0.0', async () => {
   console.log(`Smart Home UI on :${config.port || 8080}`);
+  logEvent({ type: 'info', text: 'Smart Home UI started' });
   await refresh();
   setInterval(refresh, config.pollIntervalMs || 5000);
 });
