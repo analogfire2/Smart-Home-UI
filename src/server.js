@@ -42,6 +42,7 @@ function broadcast(list) {
   for (const c of sseClients) c.write(msg);
 }
 
+const lastErr = new Map();
 const health = new Map(); // provider id -> last poll succeeded?
 const hidden = new Set(config.hide || []); // device ids to drop (e.g. a Hue bulb also exposed by Hubitat)
 
@@ -60,7 +61,8 @@ async function refresh(p) {
     if (health.get(p.id) === false) logEvent({ type: 'info', text: `${p.id} reconnected` });
     health.set(p.id, true);
   } catch (e) {
-    console.error(`[${p.id}] ${e.message}`);
+    if (health.get(p.id) !== false || lastErr.get(p.id) !== e.message) console.error(`[${p.id}] ${e.message}`); // don't repeat the same error every poll
+    lastErr.set(p.id, e.message);
     if (health.get(p.id) !== false) logEvent({ type: 'error', text: `${p.id} unreachable: ${e.message}` });
     health.set(p.id, false);
     for (const d of own) fresh.set(d.id, { ...d, online: false });

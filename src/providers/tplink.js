@@ -83,7 +83,7 @@ class TpLinkProvider extends Provider {
   }
 
   async list() {
-    if (this.cfg.discover && Date.now() - this.lastDiscovery > 10 * 60 * 1000) {
+    if (this.cfg.discover && Date.now() - this.lastDiscovery > (this.hosts.size ? 10 * 60 * 1000 : 30 * 1000)) { // retry quickly while nothing is found
       this.lastDiscovery = Date.now();
       for (const h of await this.discover()) if (!this.hosts.has(h)) this.hosts.set(h, {});
     }
