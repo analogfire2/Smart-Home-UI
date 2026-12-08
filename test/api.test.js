@@ -39,3 +39,17 @@ test('server serves and toggles mock devices', async () => {
     assert.ok(log.some(e => e.type === 'info'));  // startup entry
   } finally { srv.kill(); fs.unlinkSync(cfg); }
 });
+
+test('config hide + per-provider rooms are applied', async () => {
+  const cfg = path.join(os.tmpdir(), `shui2-${process.pid}.json`);
+  fs.writeFileSync(cfg, JSON.stringify({ port: 18083, logFile: path.join(os.tmpdir(), `shui2-log-${process.pid}.jsonl`),
+    hide: ['mock:0'], providers: [{ type: 'mock', rooms: { 1: 'Garage', 'Lamp 2': 'Attic' } }] }));
+  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, CONFIG: cfg }, stdio: 'ignore' });
+  try {
+    await new Promise(r => setTimeout(r, 800));
+    const list = await (await fetch('http://localhost:18083/api/devices')).json();
+    assert.equal(list.length, 23);
+    assert.ok(!list.some(d => d.id === 'mock:0'));
+    assert.equal(list.find(d => d.id === 'mock:1').room, 'Garage');
+  } finally { srv.kill(); fs.unlinkSync(cfg); }
+});

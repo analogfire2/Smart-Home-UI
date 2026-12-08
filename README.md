@@ -28,6 +28,28 @@ Optional instant updates: in Maker API set *URL to POST device events to* = `htt
 
 Try the UI without a hub: set `"providers":[{"type":"mock"}]`.
 
+## Other integrations
+
+Add any of these to `providers` in `config.json` (see `config.example.json`). Each is optional; remove the ones you don't use.
+
+**Philips Hue** (local, bridge v2). Press the round link button on the bridge, then run
+`node tools/hue-pair.js <bridge-ip>` and paste the printed `appKey`. Rooms come from the bridge.
+
+**TP-Link Kasa** (local, no cloud). Set `"discover": true` to find devices on the LAN, and/or list IPs under `devices`
+(give them DHCP reservations). Plugs, switches/dimmers, power strips (one tile per outlet) and bulbs are supported.
+Limitation: only Kasa devices on the older local protocol. Devices on newer "KLAP" firmware and Tapo devices need
+authenticated access and currently show as offline. Kasa has no rooms; assign them with the `rooms` map.
+
+**Smart Life / Tuya** (cloud API; polls every 30 s to respect Tuya quotas).
+1. Create a Cloud project at iot.tuya.com (Smart Home, your data center) and copy the Access ID and Secret.
+2. Project > Devices > *Link Tuya App Account*, scan the QR with the Smart Life app, and copy the linked account's **UID**.
+3. Make sure the project is subscribed to the *IoT Core* and device control APIs.
+Multi-gang switches appear as one tile per gang. Rooms: use the `rooms` map.
+
+**Rooms and duplicates.** Any provider accepts `"rooms": {"<device name or id>": "Room"}`. If the same physical device
+appears in two providers (for example Hue bulbs that Hubitat also exposes), list the copy you don't want under the
+top-level `"hide"` array, using the id from `http://<pi-ip>:8080/api/devices`.
+
 ## Architecture
 
 ```
@@ -45,7 +67,7 @@ The UI only knows the normalized model. To add an integration: write `src/provid
 | Hubitat | Maker API (documented REST, token auth, optional event POST). Chosen over the undocumented `/eventsocket` websocket for stability. Rooms: `room` field on newer firmware, else `/hub2/roomsList` (undocumented, so isolated and optional). |
 | TP-Link Kasa | Local LAN protocol via the `tplink-smarthome-api` npm package; Tapo uses a different (KLAP) protocol, e.g. `tapo` packages. |
 | Philips Hue | Local Hue Bridge CLIP v2 REST API (`/clip/v2/resource/light`, SSE event stream). |
-| Alexa | No public local device-control API. Practical route: expose Alexa-linked devices through Hubitat or Home Assistant and let this app talk to that. |
+| Alexa | No public local device-control API; see `docs/ALEXA.md`. Practical route: expose Alexa-linked devices through Hubitat or Home Assistant and let this app talk to that. |
 
 Security: no authentication, intended for your LAN only. Don't port-forward it. Keep `config.json` (token) out of git (already ignored).
 

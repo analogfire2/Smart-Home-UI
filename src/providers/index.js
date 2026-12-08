@@ -3,9 +3,10 @@
 const registry = {
   hubitat: require('./hubitat').HubitatProvider,
   mock: require('./mock').MockProvider,
-  // tplink: require('./tplink').TpLinkProvider,   // e.g. via tplink-smarthome-api / Kasa
-  // hue:    require('./hue').HueProvider,         // Hue Bridge CLIP v2 API
-  // alexa:  not directly supported by Amazon; bridge via Hubitat or Home Assistant
+  hue: require('./hue').HueProvider,           // Hue Bridge local CLIP v2 API
+  tplink: require('./tplink').TpLinkProvider,  // Kasa, local legacy protocol
+  tuya: require('./tuya').TuyaProvider,        // Smart Life / Tuya Cloud OpenAPI
+  // alexa: no official API; see docs/ALEXA.md
 };
 function create(cfg) {
   const P = registry[cfg.type];

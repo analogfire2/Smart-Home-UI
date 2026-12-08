@@ -43,32 +43,40 @@ function broadcast(list) {
 }
 
 const health = new Map(); // provider id -> last poll succeeded?
-async function refresh() {
-  const next = new Map();
-  await Promise.all([...providers.values()].map(async p => {
-    try {
-      for (const d of await p.list()) next.set(d.id, d);
-      if (health.get(p.id) === false) logEvent({ type: 'info', text: `${p.id} reconnected` });
-      health.set(p.id, true);
-    } catch (e) {
-      console.error(`[${p.id}] ${e.message}`);
-      if (health.get(p.id) !== false) logEvent({ type: 'error', text: `${p.id} unreachable: ${e.message}` });
-      health.set(p.id, false);
-      for (const d of devices.values()) if (d.provider === p.id) next.set(d.id, { ...d, online: false });
+const hidden = new Set(config.hide || []); // device ids to drop (e.g. a Hue bulb also exposed by Hubitat)
+
+/** Poll one provider and diff only its own devices into the shared map. */
+async function refresh(p) {
+  const own = [...devices.values()].filter(d => d.provider === p.id);
+  const first = own.length === 0;
+  const fresh = new Map();
+  try {
+    const rooms = p.cfg.rooms || {}; // optional per-provider room overrides: { "<nativeId or name>": "Room" }
+    for (const d of await p.list()) {
+      if (hidden.has(d.id)) continue;
+      const nid = d.id.slice(p.id.length + 1);
+      fresh.set(d.id, { ...d, room: rooms[nid] ?? rooms[d.name] ?? d.room });
     }
-  }));
+    if (health.get(p.id) === false) logEvent({ type: 'info', text: `${p.id} reconnected` });
+    health.set(p.id, true);
+  } catch (e) {
+    console.error(`[${p.id}] ${e.message}`);
+    if (health.get(p.id) !== false) logEvent({ type: 'error', text: `${p.id} unreachable: ${e.message}` });
+    health.set(p.id, false);
+    for (const d of own) fresh.set(d.id, { ...d, online: false });
+  }
   const changed = [];
-  const first = devices.size === 0;
-  for (const [id, d] of next) {
+  for (const [id, d] of fresh) {
     const old = devices.get(id);
     if (JSON.stringify(old) === JSON.stringify(d)) continue;
     changed.push(d);
     if (!old || first) continue;
     const base = { device: id, name: d.name, room: d.room };
     if (old.on !== d.on && !recentlyLogged(id, d.on)) logEvent({ type: 'state', ...base, on: d.on, source: 'external' });
-    if (old.online !== d.online && health.get(d.provider) !== false) logEvent({ type: 'online', ...base, online: d.online });
+    if (old.online !== d.online && health.get(p.id) !== false) logEvent({ type: 'online', ...base, online: d.online });
   }
-  devices = next;
+  for (const d of own) if (!fresh.has(d.id)) devices.delete(d.id); // device removed at the source
+  for (const [id, d] of fresh) devices.set(id, d);
   if (changed.length) broadcast(changed);
 }
 
@@ -127,6 +135,12 @@ http.createServer(async (req, res) => {
 }).listen(config.port || 8080, '0.0.0.0', async () => {
   console.log(`Smart Home UI on :${config.port || 8080}`);
   logEvent({ type: 'info', text: 'Smart Home UI started' });
-  await refresh();
-  setInterval(refresh, config.pollIntervalMs || 5000);
+  for (const p of providers.values()) {
+    // cloud APIs (Smart Life) set a slower default via cfg.pollIntervalMs; otherwise use the global one
+    const every = p.cfg.pollIntervalMs || p.defaultPollMs || config.pollIntervalMs || 5000;
+    let busy = false;
+    const tick = async () => { if (busy) return; busy = true; try { await refresh(p); } finally { busy = false; } };
+    tick(); // providers start in parallel; a slow or offline one must not delay the rest
+    setInterval(tick, every);
+  }
 });

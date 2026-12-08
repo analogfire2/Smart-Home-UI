@@ -1,6 +1,7 @@
 {
   "port": 8080,
   "pollIntervalMs": 5000,
+  "hide": [],
   "providers": [
     {
       "type": "hubitat",
@@ -8,6 +9,28 @@
       "url": "https://hubitat.example.net",
       "appId": "123",
       "accessToken": "YOUR-MAKER-API-TOKEN"
+    },
+    {
+      "type": "hue",
+      "id": "hue",
+      "host": "192.168.1.60",
+      "appKey": "RUN: node tools/hue-pair.js 192.168.1.60"
+    },
+    {
+      "type": "tplink",
+      "id": "kasa",
+      "discover": true,
+      "devices": [{ "host": "192.168.1.70" }],
+      "rooms": { "Lamp plug": "Living Room" }
+    },
+    {
+      "type": "tuya",
+      "id": "smartlife",
+      "region": "us",
+      "accessId": "TUYA-ACCESS-ID",
+      "accessSecret": "TUYA-ACCESS-SECRET",
+      "uid": "LINKED-APP-ACCOUNT-UID",
+      "rooms": { "Bedside": "Bedroom" }
     }
   ]
 }
