@@ -88,6 +88,7 @@ class TpLinkProvider extends Provider {
       for (const h of await this.discover()) if (!this.hosts.has(h)) this.hosts.set(h, {});
     }
     const hosts = [...this.hosts.entries()];
+    if (!hosts.length) throw new Error('no Kasa devices found by discovery; add their IPs under "devices"');
     const results = await Promise.allSettled(hosts.map(([h]) => send(h, this.port, SYSINFO)));
     const out = [];
     results.forEach((r, i) => {
