@@ -8,7 +8,7 @@
 </head><body>
 <header>
   <button id="refresh" title="Rescan devices" aria-label="Rescan devices">&#8635;</button>
-  <div class="seg" id="tabs"><button data-view="devices" class="act">Devices</button><button data-view="log">Log</button></div>
+  <div class="seg" id="tabs"><button data-view="devices" class="act">Devices</button><button data-view="log">Log</button><button data-view="setup">Setup</button></div>
   <div id="controls">
   <div class="seg" id="filter">
     <button data-v="all" class="act">All</button><button data-v="on">On</button><button data-v="off">Off</button>
@@ -25,6 +25,8 @@
 </header>
 <main id="main"></main>
 <section id="log" hidden></section>
+<section id="setup" hidden></section>
 <div id="toast" hidden></div>
 <script src="app.js"></script>
+<script src="setup.js"></script>
 </body></html>

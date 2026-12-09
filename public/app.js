@@ -104,15 +104,18 @@ function showView(v) {
   view = v;
   $('#main').hidden = $('#controls').hidden = v !== 'devices';
   $('#log').hidden = v !== 'log';
+  $('#setup').hidden = v !== 'setup';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.view === v));
-  history.replaceState(null, '', v === 'log' ? '#log' : location.pathname);
+  history.replaceState(null, '', v === 'devices' ? location.pathname : '#' + v);
   if (v === 'log') { renderLog(); loadLog(); }
+  if (v === 'setup' && window.initSetup) initSetup();
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
 es.addEventListener('log', e => { logs.unshift(JSON.parse(e.data)); if (logs.length > 500) logs.pop(); if (view === 'log') renderLog(); });
 es.addEventListener('open', loadLog);
 loadLog();
 if (location.hash === '#log') showView('log');
+else if (location.hash === '#setup') showView('setup');
 
 // ---------- manual rescan ----------
 $('#refresh').onclick = async () => {

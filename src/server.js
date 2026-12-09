@@ -3,11 +3,20 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { create } = require('./providers');
+const { createSetup } = require('./setup');
+const { TuyaLocalProvider } = require('./providers/tuya_local');
 
 const cfgPath = process.env.CONFIG || path.join(__dirname, '..', 'config.json');
 const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 const providers = new Map();
 for (const pc of config.providers) { const p = create(pc); providers.set(p.id, p); }
+
+const tuyaStore = path.resolve(__dirname, '..', config.tuyaStore || 'data/tuya-devices.json');
+const makeLocalProvider = () => new TuyaLocalProvider({ type: 'tuya-local', id: providers.has('smartlife') ? 'smartlife-local' : 'smartlife', file: tuyaStore, python: config.python });
+for (const p of providers.values()) if (p.cfg.type === 'tuya-local') p.file = p.file || tuyaStore;
+try { // devices set up by the Setup tab are loaded automatically
+  if (JSON.parse(fs.readFileSync(tuyaStore, 'utf8')).length && ![...providers.values()].some(p => p.cfg.type === 'tuya-local')) { const p = makeLocalProvider(); providers.set(p.id, p); }
+} catch { }
 
 let devices = new Map();      // id -> device
 const sseClients = new Set();
@@ -88,6 +97,17 @@ const refreshOnce = p => {
   return inflight.get(p.id);
 };
 
+function startPolling(p) {
+  // cloud APIs (Smart Life) set a slower default via defaultPollMs; otherwise use the global interval
+  const every = p.cfg.pollIntervalMs || p.defaultPollMs || config.pollIntervalMs || 5000;
+  const tick = () => refreshOnce(p);
+  tick(); // providers start in parallel; a slow or offline one must not delay the rest
+  setInterval(tick, every);
+}
+const startProvider = p => { providers.set(p.id, p); startPolling(p); };
+const refreshAll = () => Promise.all([...providers.values()].map(refreshOnce));
+const setup = createSetup({ config, providers, startProvider, refreshAll, tuyaStore, makeLocalProvider, logEvent });
+
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const PUB = path.join(__dirname, '..', 'public');
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -97,6 +117,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'GET' && url.pathname === '/api/devices') return json(res, 200, [...devices.values()]);
+    if (await setup(req, res, url, readBody, json)) return;
     if (req.method === 'POST' && url.pathname === '/api/refresh') { // rescan now: re-read rooms, re-run discovery
       for (const p of providers.values()) p.invalidate();
       await Promise.all([...providers.values()].map(refreshOnce));
@@ -148,11 +169,5 @@ http.createServer(async (req, res) => {
 }).listen(config.port || 8080, '0.0.0.0', async () => {
   console.log(`Smart Home UI on :${config.port || 8080}`);
   logEvent({ type: 'info', text: 'Smart Home UI started' });
-  for (const p of providers.values()) {
-    // cloud APIs (Smart Life) set a slower default via cfg.pollIntervalMs; otherwise use the global one
-    const every = p.cfg.pollIntervalMs || p.defaultPollMs || config.pollIntervalMs || 5000;
-    const tick = () => refreshOnce(p);
-    tick(); // providers start in parallel; a slow or offline one must not delay the rest
-    setInterval(tick, every);
-  }
+  for (const p of providers.values()) startPolling(p);
 });

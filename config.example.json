@@ -2,6 +2,7 @@
   "port": 8080,
   "pollIntervalMs": 5000,
   "hide": [],
+  "setupPin": "1776",
   "providers": [
     {
       "type": "hubitat",

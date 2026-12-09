@@ -46,6 +46,19 @@ authenticated access and currently show as offline. Kasa has no rooms; assign th
 3. Make sure the project is subscribed to the *IoT Core* and device control APIs.
 Multi-gang switches appear as one tile per gang. Rooms: use the `rooms` map.
 
+**Smart Life / Tuya, local (recommended): the Setup tab.** Controls devices directly over your LAN (no cloud at run time, fast)
+using [TinyTuya](https://github.com/jasonacox/tinytuya). One-time prerequisites on the Pi:
+```bash
+cd ~/smart-home-ui && python3 -m venv .venv && .venv/bin/pip install tinytuya
+sudo systemctl restart smart-home-ui
+```
+Then open the **Setup** tab (PIN `1776` by default; change it with `"setupPin": "xxxx"` in `config.json`; 5 wrong tries lock the
+wizard for 5 minutes). It walks through: (1) fetch your devices and their local keys from the Tuya cloud project (Access Secret is
+used once, never stored), (2) pick devices, names and rooms, (3) find them on the network (enter your IoT VLAN's range, e.g.
+`172.16.21.0/24`; the Pi needs TCP 6668 access to it), (4) toggle each one to confirm, (5) save. Keys live in `data/tuya-devices.json`
+(mode 600) and are never sent to the browser. Re-run the wizard if you re-pair a device in the Smart Life app (its key changes).
+Tuya devices accept one local connection at a time, so the server connects briefly on each 10 s poll instead of holding it open.
+
 **Rooms and duplicates.** Any provider accepts `"rooms": {"<device name or id>": "Room"}`. If the same physical device
 appears in two providers (for example Hue bulbs that Hubitat also exposes), list the copy you don't want under the
 top-level `"hide"` array, using the id from `http://<pi-ip>:8080/api/devices`.

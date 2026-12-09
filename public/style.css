@@ -38,3 +38,23 @@ h2 button{background:none;border:0;color:var(--dim);font:inherit;text-transform:
 #refresh{background:var(--card);color:var(--fg);border:1px solid #2a313a;border-radius:8px;padding:6px 10px;font:inherit;font-size:16px;line-height:1}
 #refresh.spin{animation:spin .8s linear infinite;pointer-events:none}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* setup wizard */
+#setup{padding:8px 8px 40px;max-width:640px}
+#setup h3{margin:16px 2px 6px;font-size:14px}
+#setup .card{background:var(--card);border:1px solid #2a313a;border-radius:10px;padding:10px;margin:8px 0}
+#setup label{display:block;color:var(--dim);font-size:11px;margin:8px 0 3px}
+#setup input,#setup select{width:100%;font-size:16px}
+#setup .note{color:var(--dim);font-size:12px;line-height:1.35;margin:6px 2px}
+#setup .err{color:var(--err);font-size:13px;margin:8px 2px;overflow-wrap:anywhere}
+#setup .ok{color:#56d364}
+#setup .btns{display:flex;gap:8px;margin-top:12px}
+#setup button{background:var(--card);color:var(--fg);border:1px solid #2a313a;border-radius:8px;padding:9px 12px;font:inherit;font-size:14px}
+#setup button.primary{background:var(--on);color:#111;border-color:var(--on);font-weight:600}
+#setup button:disabled{opacity:.5}
+#setup .dev{border-top:1px solid #20262d;padding:8px 0}
+#setup .dev:first-child{border-top:0}
+#setup .row2{display:flex;gap:6px;align-items:center;margin-top:4px}
+#setup .row2 input[type=checkbox]{width:auto}
+#setup .tag{font-size:10px;color:var(--dim);border:1px solid #2a313a;border-radius:6px;padding:1px 5px}
+#setup .steps{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:4px 2px}

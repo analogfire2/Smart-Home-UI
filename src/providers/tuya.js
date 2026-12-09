@@ -32,6 +32,19 @@ function sign({ clientId, secret, token = '', t, nonce, method, path, body = '' 
   return crypto.createHmac('sha256', secret).update(clientId + token + t + nonce + stringToSign).digest('hex').toUpperCase();
 }
 
+/** Switch-like entries of a Tuya cloud device record: [{code, on, type, suffix}] (one per gang). */
+function switchEntries(d) {
+  const codes = (d.status || []).filter(s => SWITCH_CODE.test(s.code) && typeof s.value === 'boolean');
+  const type = LIGHT_CATS.has(d.category) || codes.some(c => c.code === 'switch_led') ? 'light'
+    : OUTLET_CATS.has(d.category) ? 'outlet' : 'switch';
+  return codes.map(c => ({
+    code: c.code, on: c.value, type,
+    suffix: codes.length > 1 ? ` ${c.code.match(/\d+$/)?.[0] || ''}`.trimEnd() : '',
+  }));
+}
+/** Tuya standard instruction set: switch_N -> DP N, switch -> DP 1, switch_led -> DP 20 (confirmed against the device during Setup). */
+const codeToDp = code => code === 'switch_led' ? '20' : code === 'switch' ? '1' : code.replace('switch_', '');
+
 class TuyaProvider extends Provider {
   constructor(cfg) {
     super(cfg);
@@ -76,20 +89,20 @@ class TuyaProvider extends Provider {
     return r.result;
   }
 
-  async list() {
+  /** Raw cloud device records (include local_key); used by the Setup wizard. */
+  async rawDevices() {
     const result = await this._call('GET', `/v1.0/users/${encodeURIComponent(this.cfg.uid)}/devices`);
-    const raw = Array.isArray(result) ? result : result?.devices || result?.list || [];
+    return Array.isArray(result) ? result : result?.devices || result?.list || [];
+  }
+
+  async list() {
     const out = [];
-    for (const d of raw) {
-      const codes = (d.status || []).filter(s => SWITCH_CODE.test(s.code) && typeof s.value === 'boolean');
-      const type = LIGHT_CATS.has(d.category) || codes.some(c => c.code === 'switch_led') ? 'light'
-        : OUTLET_CATS.has(d.category) ? 'outlet' : 'switch';
-      for (const c of codes) {
-        const suffix = codes.length > 1 ? ` ${c.code.match(/\d+$/)?.[0] || ''}`.trimEnd() : '';
+    for (const d of await this.rawDevices()) {
+      for (const e of switchEntries(d)) {
         out.push({
-          id: `${this.id}:${d.id}.${c.code}`, provider: this.id,
-          name: (d.name || d.product_name || d.id) + suffix,
-          room: null, type, on: c.value, online: d.online !== false,
+          id: `${this.id}:${d.id}.${e.code}`, provider: this.id,
+          name: (d.name || d.product_name || d.id) + e.suffix,
+          room: null, type: e.type, on: e.on, online: d.online !== false,
         });
       }
     }
@@ -101,4 +114,4 @@ class TuyaProvider extends Provider {
     await this._call('POST', `/v1.0/devices/${nativeId.slice(0, i)}/commands`, { commands: [{ code: nativeId.slice(i + 1), value: !!on }] });
   }
 }
-module.exports = { TuyaProvider, sign };
+module.exports = { TuyaProvider, sign, switchEntries, codeToDp };
