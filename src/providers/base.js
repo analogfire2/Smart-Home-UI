@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Provider contract. Every integration (Hubitat, TP-Link, Hue, Alexa...)
+ * Provider contract. Every integration (Hubitat, Hue, Smart Life, Alexa...)
  * implements this and returns *normalized* devices, so the server and UI never
  * know vendor specifics.
  *

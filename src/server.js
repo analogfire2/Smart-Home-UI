@@ -9,7 +9,11 @@ const { TuyaLocalProvider } = require('./providers/tuya_local');
 const cfgPath = process.env.CONFIG || path.join(__dirname, '..', 'config.json');
 const config = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
 const providers = new Map();
-for (const pc of config.providers) { const p = create(pc); providers.set(p.id, p); }
+const startupErrors = [];
+for (const pc of config.providers) {
+  try { const p = create(pc); providers.set(p.id, p); }
+  catch (e) { console.error(`Skipping provider "${pc.id || pc.type}": ${e.message}`); startupErrors.push(`Skipped provider "${pc.id || pc.type}": ${e.message}`); }
+}
 
 const tuyaStore = path.resolve(__dirname, '..', config.tuyaStore || 'data/tuya-devices.json');
 const makeLocalProvider = () => new TuyaLocalProvider({ type: 'tuya-local', id: providers.has('smartlife') ? 'smartlife-local' : 'smartlife', file: tuyaStore, python: config.python });
@@ -108,7 +112,7 @@ const startProvider = p => { providers.set(p.id, p); startPolling(p); };
 const refreshAll = () => Promise.all([...providers.values()].map(refreshOnce));
 const setup = createSetup({ config, providers, startProvider, refreshAll, tuyaStore, makeLocalProvider, logEvent });
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const PUB = path.join(__dirname, '..', 'public');
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const readBody = req => new Promise(r => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => { try { r(JSON.parse(b || '{}')); } catch { r({}); } }); });
@@ -169,5 +173,6 @@ http.createServer(async (req, res) => {
 }).listen(config.port || 8080, '0.0.0.0', async () => {
   console.log(`Smart Home UI on :${config.port || 8080}`);
   logEvent({ type: 'info', text: 'Smart Home UI started' });
+  for (const text of startupErrors) logEvent({ type: 'error', text: `${text}. Remove it from config.json.` });
   for (const p of providers.values()) startPolling(p);
 });

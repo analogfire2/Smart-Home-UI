@@ -69,3 +69,16 @@ test('POST /api/refresh rescans and reports device count', async () => {
     assert.equal(r.devices, 24);
   } finally { srv.kill(); fs.unlinkSync(cfg); }
 });
+
+test('unknown provider types are skipped (e.g. a removed integration) instead of crashing', async () => {
+  const cfg = path.join(os.tmpdir(), `shui4-${process.pid}.json`);
+  fs.writeFileSync(cfg, JSON.stringify({ port: 18088, logFile: path.join(os.tmpdir(), `shui4-log-${process.pid}.jsonl`),
+    providers: [{ type: 'tplink', id: 'kasa', discover: true }, { type: 'mock' }] }));
+  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, CONFIG: cfg }, stdio: 'ignore' });
+  try {
+    await new Promise(r => setTimeout(r, 800));
+    assert.equal((await (await fetch('http://localhost:18088/api/devices')).json()).length, 24);
+    const log = await (await fetch('http://localhost:18088/api/log')).json();
+    assert.ok(log.some(e => e.type === 'error' && /kasa/.test(e.text)));
+  } finally { srv.kill(); fs.unlinkSync(cfg); }
+});

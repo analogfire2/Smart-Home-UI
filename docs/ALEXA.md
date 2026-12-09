@@ -6,7 +6,7 @@
 - **Home Assistant as a middleman** doesn't change this: it relies on the same unofficial login for Alexa.
 
 ## Recommendation
-1. **Prefer direct local providers over Alexa.** Hue (local CLIP v2), TP-Link Kasa (LAN) and Hubitat are stable and fast. Use Alexa only for devices that exist nowhere else (Echo-built-in Zigbee/Matter devices, cloud-only brands).
+1. **Prefer direct local providers over Alexa.** Hue (local CLIP v2), Smart Life/Tuya (LAN) and Hubitat are stable and fast. Use Alexa only for devices that exist nowhere else (Echo-built-in Zigbee/Matter devices, cloud-only brands).
 2. **Treat Alexa as a last-resort provider** (`type: "alexa"`, read-mostly), built on `alexa-remote2`, with the auth cookie stored outside git (`data/`), and a visible "Alexa login expired" error in the Log page.
 3. Hubitat devices exposed to Alexa are **already in the UI**, so the Alexa copies are pure duplicates.
 

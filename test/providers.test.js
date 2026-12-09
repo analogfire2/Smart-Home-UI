@@ -2,11 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const net = require('node:net');
-const dgram = require('node:dgram');
 const { HueProvider } = require('../src/providers/hue');
 const { TuyaProvider, sign } = require('../src/providers/tuya');
-const { TpLinkProvider, encrypt, decrypt } = require('../src/providers/tplink');
 
 const listen = (server, host = '127.0.0.1') => new Promise(r => server.listen(0, host, () => r(server.address().port)));
 const body = req => new Promise(r => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => r(b ? JSON.parse(b) : null)); });
@@ -74,44 +71,4 @@ test('tuya: signs requests, lists switches (incl. multi-gang) and sends commands
     assert.deepEqual(cmds, [{ commands: [{ code: 'switch_1', value: true }] }]);
     assert.equal(p.defaultPollMs, 30000);
   } finally { srv.close(); }
-});
-
-test('tplink: legacy protocol list, toggle plug/strip outlet, discovery', async () => {
-  const sent = [];
-  const mk = info => (sock) => {
-    let buf = Buffer.alloc(0);
-    sock.on('data', d => {
-      buf = Buffer.concat([buf, d]);
-      if (buf.length < 4 || buf.length < 4 + buf.readUInt32BE(0)) return;
-      const cmd = JSON.parse(decrypt(buf.subarray(4)));
-      buf = Buffer.alloc(0);
-      let reply;
-      if (cmd.system.get_sysinfo) reply = { system: { get_sysinfo: info } };
-      else { sent.push(cmd); reply = { system: { set_relay_state: { err_code: 0 } } }; }
-      sock.write(encrypt(JSON.stringify(reply), true));
-    });
-  };
-  const plug = { alias: 'Lamp', deviceId: 'PLUG1', model: 'HS103(US)', relay_state: 0 };
-  const strip = { alias: 'Strip', deviceId: 'STRIP1', model: 'HS300(US)', children: [{ id: 'STRIP100', alias: 'TV', state: 1 }, { id: 'STRIP101', alias: 'Console', state: 0 }] };
-  const a = net.createServer(mk(plug)), b = net.createServer(mk(strip));
-  const port = await listen(a);
-  await new Promise(r => b.listen(port, '127.0.0.2', r));
-  const udp = dgram.createSocket('udp4');
-  udp.on('message', (m, r) => udp.send(encrypt(JSON.stringify({ system: { get_sysinfo: plug } })), r.port, r.address));
-  await new Promise(r => udp.bind(port, '127.0.0.1', r));
-  try {
-    const p = new TpLinkProvider({ id: 'kasa', port, devices: [{ host: '127.0.0.2' }, { host: '127.0.0.9', name: 'Ghost' }], rooms: {} });
-    const list = await p.list();
-    assert.deepEqual(list.map(d => [d.id, d.name, d.on, d.online]).sort(), [
-      ['kasa:127.0.0.9', 'Ghost', false, false], ['kasa:STRIP100', 'TV', true, true], ['kasa:STRIP101', 'Console', false, true]]);
-
-    const d = new TpLinkProvider({ id: 'k2', port, discover: true, discoveryAddress: '127.0.0.1', devices: [{ host: '127.0.0.2' }] });
-    const l2 = await d.list();
-    assert.ok(l2.some(x => x.id === 'k2:PLUG1' && x.type === 'outlet' && !x.on), 'discovered plug');
-    await d.setPower('PLUG1', true);
-    await p.setPower('STRIP101', true);
-    assert.deepEqual(sent, [
-      { system: { set_relay_state: { state: 1 } } },
-      { context: { child_ids: ['STRIP101'] }, system: { set_relay_state: { state: 1 } } }]);
-  } finally { a.close(); b.close(); udp.close(); }
 });
