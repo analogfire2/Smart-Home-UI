@@ -11,6 +11,11 @@ test('hubitat normalizes devices', () => {
   const d = p._normalize({ id: '5', label: 'Lamp', capabilities: ['Switch', 'SwitchLevel'], attributes: { switch: 'on', level: 40 } });
   assert.deepEqual(d, { id: 'h:5', provider: 'h', name: 'Lamp', room: 'Den', type: 'light', on: true, level: 40, online: true });
   assert.equal(p._normalize({ id: '6', capabilities: ['Sensor'] }), null);
+  // Matter-style device: no Switch capability string, but switch attribute + on/off commands
+  const m = p._normalize({ id: '399', name: 'GE Cync Plug', label: 'Dining Room Corner Lamp', type: 'Generic Matter Switch', room: 'Kitchen',
+    capabilities: ['Refresh'], attributes: [{ name: 'switch', currentValue: 'off' }], commands: [{ command: 'on' }, { command: 'off' }] });
+  assert.deepEqual([m.name, m.room, m.type, m.on], ['Dining Room Corner Lamp', 'Kitchen', 'light', false]);
+  assert.equal(p._normalize({ id: '7', capabilities: ['Refresh'], commands: ['refresh'] }), null);
 });
 
 test('hubitat builds base url from url or host', () => {

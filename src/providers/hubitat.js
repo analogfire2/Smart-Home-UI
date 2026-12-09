@@ -45,19 +45,24 @@ class HubitatProvider extends Provider {
 
   _normalize(d) {
     const caps = (d.capabilities || []).filter(c => typeof c === 'string');
-    if (!caps.includes('Switch')) return null;
     const attrs = d.attributes || {};
-    const on = (Array.isArray(attrs) ? attrs.find(a => a.name === 'switch')?.currentValue : attrs.switch) === 'on';
-    const lvl = Array.isArray(attrs) ? attrs.find(a => a.name === 'level')?.currentValue : attrs.level;
-    const isLight = caps.includes('Light') || caps.includes('SwitchLevel') || caps.includes('ColorControl') || /light|lamp/i.test(d.type || d.name || '');
-    const isOutlet = caps.includes('Outlet') || /outlet|plug/i.test(d.type || '');
+    const attr = n => (Array.isArray(attrs) ? attrs.find(a => a.name === n)?.currentValue : attrs[n]);
+    const cmds = (d.commands || []).map(c => (typeof c === 'string' ? c : c.command));
+    // Accept anything switch-like: the Switch capability, a "switch" attribute, or on/off commands.
+    // (Matter and other newer drivers don't always list capabilities the same way as Zigbee.)
+    const switchy = caps.includes('Switch') || attr('switch') != null || (cmds.includes('on') && cmds.includes('off'));
+    if (!switchy) return null;
+    const lvl = attr('level');
+    const text = `${d.label || ''} ${d.name || ''} ${d.type || ''}`;
+    const isLight = caps.includes('Light') || caps.includes('SwitchLevel') || caps.includes('ColorControl') || /light|lamp/i.test(text);
+    const isOutlet = caps.includes('Outlet') || /outlet|plug/i.test(text);
     const room = d.room || this.roomByDevice.get(String(d.id)) || null;
     return {
       id: `${this.id}:${d.id}`, provider: this.id,
       name: d.label || d.name || `Device ${d.id}`,
       room, type: isLight ? 'light' : isOutlet ? 'outlet' : 'switch',
-      on, ...(lvl != null && !isNaN(lvl) ? { level: Number(lvl) } : {}),
-      online: (attrs.healthStatus ?? 'online') !== 'offline',
+      on: attr('switch') === 'on', ...(lvl != null && !isNaN(lvl) ? { level: Number(lvl) } : {}),
+      online: attr('healthStatus') !== 'offline',
     };
   }
 
