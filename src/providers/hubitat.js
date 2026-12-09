@@ -21,6 +21,7 @@ class HubitatProvider extends Provider {
     this.origin = origin.replace(/\/+$/, '');
     this.base = `${this.origin}/apps/api/${cfg.appId}`;
     this.roomByDevice = new Map();
+    this.roomsAt = 0;
     this.cache = new Map(); // nativeId -> device
   }
 
@@ -37,7 +38,7 @@ class HubitatProvider extends Provider {
       const res = await fetch(`${this.origin}/hub2/roomsList`, { signal: AbortSignal.timeout(5000) });
       if (!res.ok) return;
       const rooms = await res.json();
-      this.roomByDevice.clear();
+      this.roomByDevice.clear(); this.roomsAt = Date.now();
       for (const r of rooms) for (const id of r.deviceIds || []) this.roomByDevice.set(String(id), r.name);
     } catch { /* rooms are optional */ }
   }
@@ -61,7 +62,7 @@ class HubitatProvider extends Provider {
   }
 
   async list() {
-    if (!this.roomByDevice.size) await this._loadRooms();
+    if (!this.roomByDevice.size || Date.now() - this.roomsAt > 5 * 60 * 1000) await this._loadRooms(); // pick up new devices/rooms
     const all = await this._get('/devices/all');
     this.cache.clear();
     for (const d of all) {
@@ -70,6 +71,8 @@ class HubitatProvider extends Provider {
     }
     return [...this.cache.values()];
   }
+
+  invalidate() { this.roomsAt = 0; }
 
   async setPower(nativeId, on) {
     await this._get(`/devices/${nativeId}/${on ? 'on' : 'off'}`);

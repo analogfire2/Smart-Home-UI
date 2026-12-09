@@ -53,3 +53,14 @@ test('config hide + per-provider rooms are applied', async () => {
     assert.equal(list.find(d => d.id === 'mock:1').room, 'Garage');
   } finally { srv.kill(); fs.unlinkSync(cfg); }
 });
+
+test('POST /api/refresh rescans and reports device count', async () => {
+  const cfg = path.join(os.tmpdir(), `shui3-${process.pid}.json`);
+  fs.writeFileSync(cfg, JSON.stringify({ port: 18084, logFile: path.join(os.tmpdir(), `shui3-log-${process.pid}.jsonl`), providers: [{ type: 'mock' }] }));
+  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, CONFIG: cfg }, stdio: 'ignore' });
+  try {
+    await new Promise(r => setTimeout(r, 800));
+    const r = await (await fetch('http://localhost:18084/api/refresh', { method: 'POST' })).json();
+    assert.equal(r.devices, 24);
+  } finally { srv.kill(); fs.unlinkSync(cfg); }
+});

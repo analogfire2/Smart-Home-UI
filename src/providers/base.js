@@ -18,6 +18,7 @@
 class Provider {
   constructor(cfg) { this.cfg = cfg; this.id = cfg.id || cfg.type; }
   async init() {}
+  invalidate() {}   // optional: drop caches so the next list() re-reads rooms/discovery
   async list() { throw new Error('not implemented'); }
   async setPower() { throw new Error('not implemented'); }
 }

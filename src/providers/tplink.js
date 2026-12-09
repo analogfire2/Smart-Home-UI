@@ -107,6 +107,8 @@ class TpLinkProvider extends Provider {
     return out;
   }
 
+  invalidate() { this.lastDiscovery = 0; }
+
   async setPower(nativeId, on) {
     const k = this.known.get(nativeId);
     if (!k) throw new Error('unknown or unreachable Kasa device');

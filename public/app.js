@@ -60,7 +60,7 @@ $('#main').onclick = e => {
     const on = !ds.some(d => d.on); ds.forEach(d => power(d, on));
   }
 };
-function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; setTimeout(() => (t.hidden = true), 3000); }
+function toast(m, err = true) { const t = $('#toast'); t.textContent = m; t.style.background = err ? '' : '#2f6f3e'; t.hidden = false; setTimeout(() => (t.hidden = true), 3000); }
 
 const merge = list => { for (const d of list) devices.set(d.id, d); render(); };
 async function load() { try { merge(await (await fetch('/api/devices')).json()); } catch { toast('Server unreachable'); } }
@@ -107,3 +107,14 @@ es.addEventListener('log', e => { logs.unshift(JSON.parse(e.data)); if (logs.len
 es.addEventListener('open', loadLog);
 loadLog();
 if (location.hash === '#log') showView('log');
+
+// ---------- manual rescan ----------
+$('#refresh').onclick = async () => {
+  const b = $('#refresh'); b.classList.add('spin');
+  try {
+    const r = await (await fetch('/api/refresh', { method: 'POST' })).json();
+    const before = devices.size; await load();
+    toast(`${r.devices} devices` + (devices.size > before ? ` (+${devices.size - before} new)` : ''), false);
+  } catch { toast('Rescan failed'); }
+  b.classList.remove('spin');
+};

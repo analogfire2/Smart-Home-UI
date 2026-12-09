@@ -82,6 +82,12 @@ async function refresh(p) {
   if (changed.length) broadcast(changed);
 }
 
+const inflight = new Map();
+const refreshOnce = p => {
+  if (!inflight.has(p.id)) inflight.set(p.id, refresh(p).finally(() => inflight.delete(p.id)));
+  return inflight.get(p.id);
+};
+
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
 const PUB = path.join(__dirname, '..', 'public');
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -91,6 +97,11 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (req.method === 'GET' && url.pathname === '/api/devices') return json(res, 200, [...devices.values()]);
+    if (req.method === 'POST' && url.pathname === '/api/refresh') { // rescan now: re-read rooms, re-run discovery
+      for (const p of providers.values()) p.invalidate();
+      await Promise.all([...providers.values()].map(refreshOnce));
+      return json(res, 200, { devices: devices.size });
+    }
     if (req.method === 'GET' && url.pathname === '/api/log') {
       const n = Math.min(Number(url.searchParams.get('limit')) || 200, LOG_MAX);
       return json(res, 200, logEntries.slice(-n).reverse()); // newest first
@@ -140,8 +151,7 @@ http.createServer(async (req, res) => {
   for (const p of providers.values()) {
     // cloud APIs (Smart Life) set a slower default via cfg.pollIntervalMs; otherwise use the global one
     const every = p.cfg.pollIntervalMs || p.defaultPollMs || config.pollIntervalMs || 5000;
-    let busy = false;
-    const tick = async () => { if (busy) return; busy = true; try { await refresh(p); } finally { busy = false; } };
+    const tick = () => refreshOnce(p);
     tick(); // providers start in parallel; a slow or offline one must not delay the rest
     setInterval(tick, every);
   }

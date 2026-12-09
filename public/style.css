@@ -35,3 +35,6 @@ h2 button{background:none;border:0;color:var(--dim);font:inherit;text-transform:
 .row .sub{display:block;color:var(--dim);font-size:11px;margin-top:2px}
 .row.err .msg{color:var(--err)}
 .empty{color:var(--dim);padding:24px 2px}
+#refresh{background:var(--card);color:var(--fg);border:1px solid #2a313a;border-radius:8px;padding:6px 10px;font:inherit;font-size:16px;line-height:1}
+#refresh.spin{animation:spin .8s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
