@@ -139,7 +139,7 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       const file = path.normalize(path.join(PUB, url.pathname === '/' ? 'index.html' : url.pathname));
       if (file.startsWith(PUB) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
         return fs.createReadStream(file).pipe(res);
       }
     }

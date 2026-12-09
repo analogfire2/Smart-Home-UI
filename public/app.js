@@ -63,7 +63,13 @@ $('#main').onclick = e => {
 function toast(m, err = true) { const t = $('#toast'); t.textContent = m; t.style.background = err ? '' : '#2f6f3e'; t.hidden = false; setTimeout(() => (t.hidden = true), 3000); }
 
 const merge = list => { for (const d of list) devices.set(d.id, d); render(); };
-async function load() { try { merge(await (await fetch('/api/devices')).json()); } catch { toast('Server unreachable'); } }
+async function load() {
+  try {
+    const list = await (await fetch('/api/devices')).json();
+    devices.clear();            // full resync, so devices removed at the source disappear too
+    merge(list);
+  } catch { toast('Server unreachable'); }
+}
 load();
 const es = new EventSource('/api/events');
 es.onmessage = e => merge(JSON.parse(e.data));
@@ -118,3 +124,7 @@ $('#refresh').onclick = async () => {
   } catch { toast('Rescan failed'); }
   b.classList.remove('spin');
 };
+
+// Phones suspend background tabs and silently drop the live connection: resync when the page is shown again.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); loadLog(); } });
+window.addEventListener('pageshow', e => { if (e.persisted) { load(); loadLog(); } });
