@@ -56,6 +56,9 @@ function broadcast(list) {
 }
 
 const lastErr = new Map();
+// A just-sent command is trusted for a few seconds so a slow-to-update hub can't flip the tile back (see settle()).
+const pending = new Map(); // device id -> { on, until }
+const SETTLE = { nudgeAfter: 1000, readAfter: 1000, retryAfter: 3000, ...(config.settle || {}) };
 const health = new Map(); // provider id -> last poll succeeded?
 const hidden = new Set(config.hide || []); // device ids to drop (e.g. a Hue bulb also exposed by Hubitat)
 
@@ -69,7 +72,9 @@ async function refresh(p) {
     for (const d of await p.list()) {
       if (hidden.has(d.id)) continue;
       const nid = d.id.slice(p.id.length + 1);
-      fresh.set(d.id, { ...d, room: rooms[nid] ?? rooms[d.name] ?? d.room });
+      const pend = pending.get(d.id);
+      const on = pend && pend.until > Date.now() ? pend.on : d.on; // keep the commanded state while it settles
+      fresh.set(d.id, { ...d, on, room: rooms[nid] ?? rooms[d.name] ?? d.room });
     }
     if (health.get(p.id) === false) logEvent({ type: 'info', text: `${p.id} reconnected` });
     health.set(p.id, true);
@@ -112,6 +117,35 @@ const startProvider = p => { providers.set(p.id, p); startPolling(p); };
 const refreshAll = () => Promise.all([...providers.values()].map(refreshOnce));
 const setup = createSetup({ config, providers, startProvider, refreshAll, tuyaStore, makeLocalProvider, logEvent });
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/**
+ * After a toggle: wait, nudge the device to report (provider.nudge), read its real state (provider.readState) and
+ * adopt it. Retries once. Fixes tiles that stay "on" because the hub's attribute lags or is never pushed.
+ */
+async function settle(id, on) {
+  const dev0 = devices.get(id); if (!dev0) return;
+  const p = providers.get(dev0.provider); if (!p?.readState) { pending.delete(id); return; }
+  const nid = id.slice(p.id.length + 1);
+  try {
+    let truth = null;
+    for (const [i, wait] of [SETTLE.nudgeAfter, SETTLE.retryAfter].entries()) {
+      await sleep(wait);
+      if (p.nudge) await p.nudge(nid);
+      await sleep(SETTLE.readAfter);
+      truth = await p.readState(nid);
+      if (!truth || truth.on === on) break;               // matches what we sent (or can't tell): done
+      pending.set(id, { on, until: Date.now() + 10000 }); // mismatch: keep guarding, look once more
+    }
+    const dev = devices.get(id);
+    if (dev && truth && truth.on !== dev.on) {            // device disagrees with the tile: the device wins
+      dev.on = truth.on; dev.online = truth.online; broadcast([dev]);
+      logEvent({ type: 'state', device: id, name: dev.name, room: dev.room, on: truth.on, source: 'verify' });
+    }
+  } catch (e) { console.error(`[${id}] verify failed: ${e.message}`); }
+  finally { pending.delete(id); }
+}
+
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const PUB = path.join(__dirname, '..', 'public');
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
@@ -147,6 +181,8 @@ http.createServer(async (req, res) => {
         throw e;
       }
       dev.on = !!on; broadcast([dev]);
+      pending.set(id, { on: !!on, until: Date.now() + 12000 });
+      settle(id, !!on);
       logEvent({ type: 'state', device: id, name: dev.name, room: dev.room, on: !!on, source: 'app', who: clientIp(req) });
       return json(res, 200, dev);
     }

@@ -22,6 +22,7 @@ class HubitatProvider extends Provider {
     this.base = `${this.origin}/apps/api/${cfg.appId}`;
     this.roomByDevice = new Map();
     this.roomsAt = 0;
+    this.refreshable = new Set(); // device ids that have a 'refresh' command
     this.cache = new Map(); // nativeId -> device
   }
 
@@ -70,9 +71,12 @@ class HubitatProvider extends Provider {
     if (!this.roomByDevice.size || Date.now() - this.roomsAt > 5 * 60 * 1000) await this._loadRooms(); // pick up new devices/rooms
     const all = await this._get('/devices/all');
     this.cache.clear();
+    this.refreshable.clear();
     for (const d of all) {
       const n = this._normalize(d);
-      if (n) this.cache.set(String(d.id), n);
+      if (!n) continue;
+      this.cache.set(String(d.id), n);
+      if ((d.commands || []).some(c => (typeof c === 'string' ? c : c.command) === 'refresh')) this.refreshable.add(String(d.id));
     }
     return [...this.cache.values()];
   }
@@ -81,6 +85,18 @@ class HubitatProvider extends Provider {
 
   async setPower(nativeId, on) {
     await this._get(`/devices/${nativeId}/${on ? 'on' : 'off'}`);
+  }
+
+  /**
+   * After a command: ask the driver to re-read the device (some Matter / LAN drivers don't push their new state),
+   * then read what the hub now believes. Both are best-effort.
+   */
+  async nudge(nativeId) {
+    if (this.refreshable.has(String(nativeId))) await this._get(`/devices/${nativeId}/refresh`).catch(() => { });
+  }
+  async readState(nativeId) {
+    const n = this._normalize(await this._get(`/devices/${nativeId}`));
+    return n ? { on: n.on, online: n.online } : null;
   }
 
   /** Maker API event POST: {content:{name,value,deviceId,...}} */

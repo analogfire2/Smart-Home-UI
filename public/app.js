@@ -50,6 +50,7 @@ async function power(d, on) {
   try {
     const r = await fetch(`/api/devices/${encodeURIComponent(d.id)}/power`, { method: 'POST', body: JSON.stringify({ on }) });
     if (!r.ok) throw new Error((await r.json()).error);
+    setTimeout(load, 2500); setTimeout(load, 6500); // reconcile with the server even if the live connection was dropped
   } catch (e) { d.on = !on; render(); toast('Failed: ' + e.message); }
 }
 $('#main').onclick = e => {
@@ -78,7 +79,7 @@ es.onopen = load; // resync after reconnect
 // ---------- activity log view ----------
 let logs = [];          // newest first
 let view = 'devices';
-const SOURCES = { app: 'from this app', external: 'changed outside this app', push: 'hub event' };
+const SOURCES = { app: 'from this app', external: 'changed outside this app', push: 'hub event', verify: 'corrected: device reported a different state' };
 function renderLog() {
   if (!logs.length) { $('#log').innerHTML = '<div class="empty">No activity yet.</div>'; return; }
   let html = '', day = '';

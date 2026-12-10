@@ -82,3 +82,46 @@ test('unknown provider types are skipped (e.g. a removed integration) instead of
     assert.ok(log.some(e => e.type === 'error' && /kasa/.test(e.text)));
   } finally { srv.kill(); fs.unlinkSync(cfg); }
 });
+
+test('after a toggle, a lagging hub cannot flip the tile back; a refresh fixes stale state; the device wins on mismatch', async () => {
+  const http = require('node:http');
+  // dev 1: accepts commands but its reported state only catches up after a "refresh" (like some Matter/LAN drivers)
+  // dev 2: silently ignores commands, so the tile must end up showing the truth
+  const devs = { 1: { actual: true, shown: true, ignore: false }, 2: { actual: true, shown: true, ignore: true } };
+  let refreshes = 0;
+  const shape = id => ({ id: String(id), label: `Dev ${id}`, name: 'Dev', type: 'Generic', room: 'Test', capabilities: ['Switch', 'Refresh'],
+    attributes: [{ name: 'switch', currentValue: devs[id].shown ? 'on' : 'off' }], commands: ['on', 'off', 'refresh'] });
+  const hub = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'); const m = u.pathname.replace('/apps/api/9', '').split('/').filter(Boolean);
+    res.setHeader('Content-Type', 'application/json');
+    if (u.pathname === '/hub2/roomsList') { res.statusCode = 404; return res.end('{}'); }
+    if (m[0] === 'devices' && m[1] === 'all') return res.end(JSON.stringify([shape(1), shape(2)]));
+    const d = devs[m[1]];
+    if (!d) { res.statusCode = 404; return res.end('{}'); }
+    if (m[2] === 'on' || m[2] === 'off') { if (!d.ignore) d.actual = m[2] === 'on'; }   // 'shown' lags until refresh
+    if (m[2] === 'refresh') { refreshes++; d.shown = d.actual; }
+    res.end(JSON.stringify(m[2] ? {} : shape(m[1])));
+  });
+  const hubPort = await new Promise(r => hub.listen(0, '127.0.0.1', () => r(hub.address().port)));
+  const cfg = path.join(os.tmpdir(), `shui5-${process.pid}.json`);
+  fs.writeFileSync(cfg, JSON.stringify({ port: 18089, pollIntervalMs: 150, settle: { nudgeAfter: 100, readAfter: 100, retryAfter: 300 },
+    logFile: path.join(os.tmpdir(), `shui5-log-${process.pid}.jsonl`),
+    providers: [{ type: 'hubitat', id: 'h', url: `http://127.0.0.1:${hubPort}`, appId: '9', accessToken: 't' }] }));
+  const srv = spawn('node', ['src/server.js'], { env: { ...process.env, CONFIG: cfg }, stdio: 'ignore' });
+  const U = 'http://localhost:18089';
+  const get = async id => (await (await fetch(U + '/api/devices')).json()).find(d => d.id === id).on;
+  const off = id => fetch(`${U}/api/devices/${encodeURIComponent(id)}/power`, { method: 'POST', body: JSON.stringify({ on: false }) });
+  try {
+    await new Promise(r => setTimeout(r, 900));
+    assert.equal(await get('h:1'), true);
+    await off('h:1'); await off('h:2');
+    const seen1 = [];
+    for (let i = 0; i < 12; i++) { seen1.push(await get('h:1')); await new Promise(r => setTimeout(r, 150)); }
+    assert.ok(seen1.every(v => v === false), `dev 1 flickered back on: ${seen1}`);
+    assert.ok(refreshes >= 1, 'a refresh command was sent');
+    assert.equal(await get('h:2'), true, 'dev 2 ignored the command, so the tile shows the device state');
+    const log = await (await fetch(U + '/api/log')).json();
+    assert.ok(log.some(e => e.device === 'h:2' && e.source === 'verify' && e.on === true), 'correction is logged');
+    assert.ok(!log.some(e => e.device === 'h:1' && e.source === 'verify'), 'no correction needed for dev 1');
+  } finally { srv.kill(); hub.close(); fs.unlinkSync(cfg); }
+});

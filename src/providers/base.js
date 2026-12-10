@@ -14,6 +14,8 @@
  *   async list()          -> Device[] full snapshot
  *   async setPower(nativeId, on)      turn device on/off
  *   handleWebhook?(body)  -> Device[] | null   optional push updates
+ *   nudge?(nativeId)                  optional: ask the device to report its real state (e.g. a refresh command)
+ *   readState?(nativeId) -> {on, online}  optional: fresh read of one device, used to verify a command took effect
  */
 class Provider {
   constructor(cfg) { this.cfg = cfg; this.id = cfg.id || cfg.type; }
